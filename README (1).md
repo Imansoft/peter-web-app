@@ -25,7 +25,7 @@ Or push to GitHub and import the repo in the Vercel dashboard, adding the env va
 
 ## Endpoints
 | Method | Path | Purpose |
-|---|---|---|
+|--------|------|---------|
 | POST | /audio | Upload audio (multipart, <= ~4 MB) |
 | POST | /audio/upload-url | Get a signed URL to upload large audio straight to Supabase |
 | POST | /signals | Receive JSON / JSON string / text / .json file |
@@ -38,3 +38,8 @@ Or push to GitHub and import the repo in the Vercel dashboard, adding the env va
     curl -H "x-api-key: $KEY" -F "file=@sample.wav;type=audio/wav" $BASE/audio
     curl -H "x-api-key: $KEY" -H "Content-Type: application/json" -d '{"sensor":"temp","value":42}' $BASE/signals
     curl -L -H "x-api-key: $KEY" $BASE/audio/<id> -o out.wav
+
+
+
+
+VERCEL_BASE_URL = https://peter-web-app-zzna.vercel.app/

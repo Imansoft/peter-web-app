@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Talk to Pita</title>
+<style>
+:root{--bg:#0f1f17;--card:#173326;--ink:#eaf6ee;--mute:#8fb3a0;--green:#4ade80;--red:#f87171;--amber:#fbbf24;--blue:#60a5fa}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif;min-height:100vh;padding:env(safe-area-inset-top,0) 16px env(safe-area-inset-bottom,0)}
+main{max-width:480px;margin:0 auto;padding:20px 0 32px;display:flex;flex-direction:column;gap:14px}
+h1{margin:0;font-size:22px;display:flex;align-items:center;gap:8px}
+.card{background:var(--card);border-radius:16px;padding:14px 16px}
+.pill{display:inline-flex;align-items:center;gap:8px;font-size:14px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--mute)}
+.dot.on{background:var(--green);box-shadow:0 0 0 4px #4ade8033}
+.dot.wait{background:var(--amber);animation:p 1s infinite}
+@keyframes p{50%{opacity:.3}}
+.face{font-size:64px;text-align:center;margin:0}
+.mood{text-align:center;color:var(--mute);margin:0 0 4px}
+.row{margin:10px 0 0}
+.row .lab{display:flex;justify-content:space-between;font-size:14px;color:var(--mute)}
+.bar{height:10px;background:#0f1f17;border-radius:6px;overflow:hidden;margin-top:4px}
+.fill{height:100%;width:0;background:var(--blue);transition:width .5s}
+#mfill{background:var(--green)}
+#talk{width:100%;padding:18px;font-size:18px;font-weight:600;border:0;border-radius:16px;background:var(--green);color:#06210f;cursor:pointer}
+#talk.rec{background:var(--red);color:#fff;animation:p 1s infinite}
+#talk:disabled{opacity:.5}
+.bubble{padding:10px 12px;border-radius:12px;margin:6px 0;white-space:pre-wrap}
+.me{background:#0f1f17;color:var(--mute)}
+.pita{background:#1f4a35}
+.in{display:flex;gap:8px}
+input[type=text]{flex:1;padding:10px 12px;border-radius:10px;border:0;background:#0f1f17;color:var(--ink);font-size:16px}
+button.s{padding:10px 14px;border:0;border-radius:10px;background:#245c43;color:var(--ink);font-size:15px}
+label{font-size:14px;color:var(--mute)}
+small{color:var(--mute)}
+</style>
+</head>
+<body>
+<main>
+  <h1>🌱 Talk to <span id="name">Pita</span></h1>
+
+  <div class="card">
+    <div class="pill"><span id="dot" class="dot wait"></span><span id="conn">Connecting to sensor…</span></div>
+    <p class="face" id="face">🌱</p>
+    <p class="mood" id="mood">Waiting for data</p>
+    <div class="row"><div class="lab"><span>💧 Soil moisture</span><span id="mval">–</span></div><div class="bar"><div id="mfill" class="fill"></div></div></div>
+    <div class="row"><div class="lab"><span>☀️ Light</span><span id="lval">–</span></div><div class="bar"><div id="lfill" class="fill"></div></div></div>
+    <small id="raw"></small>
+  </div>
+
+  <button id="talk">🎤 Tap to speak</button>
+
+  <div class="card">
+    <div id="chat"><div class="bubble pita">Hi! Tap the button and talk to me.</div></div>
+    <div class="in" style="margin-top:8px"><input id="msg" type="text" placeholder="…or type a message"><button class="s" id="send">Send</button></div>
+    <label style="display:block;margin-top:8px"><input type="checkbox" id="voice" checked> Speak replies aloud</label>
+  </div>
+  <small><a href="#" id="key" style="color:var(--mute)">Change access key</a></small>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let rec = null, chunks = [], stopTimer = null;
+
+async function api(path, opts = {}, retry = true) {
+  let key = localStorage.getItem('pita_key');
+  if (!key) { key = prompt('Enter access key (API_KEY)') || ''; localStorage.setItem('pita_key', key); }
+  const r = await fetch(path, { ...opts, headers: { ...(opts.headers || {}), 'x-api-key': key } });
+  if (r.status === 401 && retry) { localStorage.removeItem('pita_key'); return api(path, opts, false); }
+  if (!r.ok) { let d = ''; try { d = (await r.json()).detail } catch (e) {} throw new Error(d || r.status); }
+  return r.json();
+}
+
+function render(s) {
+  $('name').textContent = s.plant_name;
+  $('dot').className = 'dot ' + (s.online ? 'on' : 'wait');
+  $('conn').textContent = s.online ? 'Sensor connected – Pita is live'
+    : (s.seconds_since_seen == null ? 'Waiting for sensor to connect…' : `Sensor offline (last seen ${s.seconds_since_seen}s ago)`);
+  const faces = { thirsty: '🥀', happy: '🌿', soggy: '💦', unknown: '🌱' };
+  $('face').textContent = faces[s.mood] || '🌱';
+  $('mood').textContent = s.mood === 'unknown' ? 'No readings yet'
+    : s.needs_water ? 'I need water!' : s.mood === 'soggy' ? "I'm a bit too wet" : "I'm doing fine";
+  const has = s.moisture_pct != null;
+  $('mval').textContent = has ? s.moisture_pct + '%' : '–';
+  $('lval').textContent = has ? `${s.light_pct}% (${s.light_label})` : '–';
+  $('mfill').style.width = (has ? s.moisture_pct : 0) + '%';
+  $('lfill').style.width = (has ? s.light_pct : 0) + '%';
+  $('raw').textContent = has ? `raw: moisture ${s.moisture_raw}, light ${s.light_raw}` : '';
+}
+
+async function poll() {
+  try { render(await api('/plant/status')); } catch (e) { $('conn').textContent = 'Server error: ' + e.message; }
+}
+poll(); setInterval(poll, 4000);
+
+function bubble(text, cls) {
+  const d = document.createElement('div');
+  d.className = 'bubble ' + cls; d.textContent = text;
+  $('chat').appendChild(d); d.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  return d;
+}
+
+function speak(text) {
+  if (!$('voice').checked || !window.speechSynthesis) return;
+  speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+}
+
+function handle(res) {
+  if (res.transcript) bubble(res.transcript, 'me');
+  bubble(res.reply, 'pita'); speak(res.reply); render(res.status);
+}
+
+async function sendText() {
+  const m = $('msg').value.trim(); if (!m) return;
+  $('msg').value = ''; const wait = bubble('…', 'pita');
+  try { wait.remove(); handle(await api('/chat/text', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: m }) })); }
+  catch (e) { bubble('Error: ' + e.message, 'pita'); }
+}
+$('send').onclick = sendText;
+$('msg').onkeydown = e => { if (e.key === 'Enter') sendText(); };
+$('key').onclick = e => { e.preventDefault(); localStorage.removeItem('pita_key'); poll(); };
+
+$('talk').onclick = async () => {
+  if (window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance(''));  // unlock audio on iOS
+  if (rec) { rec.stop(); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const mime = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/mp4';
+    rec = new MediaRecorder(stream, { mimeType: mime }); chunks = [];
+    rec.ondataavailable = e => chunks.push(e.data);
+    rec.onstop = async () => {
+      clearTimeout(stopTimer); stream.getTracks().forEach(t => t.stop()); rec = null;
+      $('talk').className = ''; $('talk').disabled = true; $('talk').textContent = '🤔 Pita is thinking…';
+      const fd = new FormData();
+      fd.append('file', new Blob(chunks, { type: mime }), mime === 'audio/webm' ? 'voice.webm' : 'voice.m4a');
+      try { handle(await api('/chat/voice', { method: 'POST', body: fd })); }
+      catch (e) { bubble('Error: ' + e.message, 'pita'); }
+      $('talk').disabled = false; $('talk').textContent = '🎤 Tap to speak';
+    };
+    rec.start(); $('talk').className = 'rec'; $('talk').textContent = '⏹ Listening… tap to send';
+    stopTimer = setTimeout(() => rec && rec.stop(), 15000);
+  } catch (e) { bubble('Mic unavailable: ' + e.message, 'pita'); }
+};
+</script>
+</body>
+</html>
