@@ -1,12 +1,12 @@
 import json
 import os
 import uuid
-from functools import lru_cache
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
-from fastapi.responses import RedirectResponse
-from supabase import Client, create_client
+from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import HTMLResponse, RedirectResponse
+
+from core import db, require_key
 
 app = FastAPI(title="Audio & Signal API")
 
@@ -14,22 +14,15 @@ BUCKET = os.getenv("SUPABASE_AUDIO_BUCKET", "audio")
 MAX_DIRECT_UPLOAD = 4 * 1024 * 1024  # Vercel rejects bodies over ~4.5 MB
 
 
-@lru_cache
-def db() -> Client:
-    url = os.getenv("SUPABASE_URL")
-    key = os.getenv("SUPABASE_SERVICE_ROLE_KEY")
-    if not url or not key:
-        raise RuntimeError("SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY not set")
-    return create_client(url, key)
+UI_FILE = Path(__file__).parent / "static" / "index.html"
 
 
-def require_key(x_api_key: str | None = Header(default=None)):
-    expected = os.getenv("API_KEY")
-    if expected and x_api_key != expected:
-        raise HTTPException(401, "Invalid or missing x-api-key")
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+def ui():
+    return UI_FILE.read_text(encoding="utf-8")
 
 
-@app.get("/")
+@app.get("/health")
 def health():
     return {"status": "ok"}
 
@@ -61,7 +54,7 @@ def receive_audio(file: UploadFile = File(...)):
 @app.post("/audio/upload-url", dependencies=[Depends(require_key)])
 def audio_upload_url(filename: str = "audio.wav", content_type: str = "audio/wav"):
     """Step 1 of a large upload: returns a signed URL the client PUTs the file to
-    directly (bypassing Vercel's body limit). Then call POST /audio/{id}/confirm."""
+    directly (bypassing Vercel's body limit). The audio is then available at GET /audio/{id}."""
     suffix = Path(filename).suffix or ".wav"
     path = f"{uuid.uuid4().hex}{suffix}"
     signed = db().storage.from_(BUCKET).create_signed_upload_url(path)
@@ -122,3 +115,8 @@ def list_audio(limit: int = 20):
     res = (db().table("audio_files").select("id, filename, content_type, size_bytes, created_at")
            .order("created_at", desc=True).limit(min(limit, 100)).execute())
     return res.data
+
+
+from plant import router as plant_router  # noqa: E402
+
+app.include_router(plant_router)
