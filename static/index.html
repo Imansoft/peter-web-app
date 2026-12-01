@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Talk to Pita</title>
+<title>Talk to PETER</title>
 <style>
 :root{--bg:#0f1f17;--card:#173326;--ink:#eaf6ee;--mute:#8fb3a0;--green:#4ade80;--red:#f87171;--amber:#fbbf24;--blue:#60a5fa}
 *{box-sizing:border-box}
@@ -38,7 +38,7 @@ small{color:var(--mute)}
 </head>
 <body>
 <main>
-  <h1>🌱 Talk to <span id="name">Pita</span></h1>
+  <h1>🌱 Talk to <span id="name">PETER</span></h1>
 
   <div class="card">
     <div class="pill"><span id="dot" class="dot wait"></span><span id="conn">Connecting to sensor…</span></div>
@@ -131,7 +131,7 @@ $('talk').onclick = async () => {
     rec.ondataavailable = e => chunks.push(e.data);
     rec.onstop = async () => {
       clearTimeout(stopTimer); stream.getTracks().forEach(t => t.stop()); rec = null;
-      $('talk').className = ''; $('talk').disabled = true; $('talk').textContent = '🤔 Pita is thinking…';
+      $('talk').className = ''; $('talk').disabled = true; $('talk').textContent = '🤔 Peter is thinking…';
       const fd = new FormData();
       fd.append('file', new Blob(chunks, { type: mime }), mime === 'audio/webm' ? 'voice.webm' : 'voice.m4a');
       try { handle(await api('/chat/voice', { method: 'POST', body: fd })); }
