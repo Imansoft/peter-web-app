@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Talk to PETER</title>
+<title>Talk to Peter</title>
 <style>
 :root{--bg:#0f1f17;--card:#173326;--ink:#eaf6ee;--mute:#8fb3a0;--green:#4ade80;--red:#f87171;--amber:#fbbf24;--blue:#60a5fa}
 *{box-sizing:border-box}
@@ -38,7 +38,7 @@ small{color:var(--mute)}
 </head>
 <body>
 <main>
-  <h1>🌱 Talk to <span id="name">PETER</span></h1>
+  <h1>🌱 Talk to <span id="name">Peter</span></h1>
 
   <div class="card">
     <div class="pill"><span id="dot" class="dot wait"></span><span id="conn">Connecting to sensor…</span></div>
@@ -75,7 +75,7 @@ async function api(path, opts = {}, retry = true) {
 function render(s) {
   $('name').textContent = s.plant_name;
   $('dot').className = 'dot ' + (s.online ? 'on' : 'wait');
-  $('conn').textContent = s.online ? 'Sensor connected – Pita is live'
+  $('conn').textContent = s.online ? 'Sensor connected – Peter is live'
     : (s.seconds_since_seen == null ? 'Waiting for sensor to connect…' : `Sensor offline (last seen ${s.seconds_since_seen}s ago)`);
   const faces = { thirsty: '🥀', happy: '🌿', soggy: '💦', unknown: '🌱' };
   $('face').textContent = faces[s.mood] || '🌱';
@@ -101,9 +101,24 @@ function bubble(text, cls) {
   return d;
 }
 
-function speak(text) {
-  if (!$('voice').checked || !window.speechSynthesis) return;
-  speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+const player = new Audio();
+const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+function unlockAudio() {  // iOS only lets audio play after a tap, so "warm up" the player on tap
+  if (!player.dataset.u) { player.src = SILENT; player.play().catch(() => {}); player.dataset.u = '1'; }
+}
+
+async function speak(text) {
+  if (!$('voice').checked) return;
+  try {
+    const r = await fetch('/chat/speak', { method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': localStorage.getItem('pita_key') || '' },
+      body: JSON.stringify({ text }) });
+    if (!r.ok) throw new Error(r.status);
+    player.src = URL.createObjectURL(await r.blob());
+    await player.play();
+  } catch (e) {  // fall back to the built-in robotic voice
+    if (window.speechSynthesis) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text)); }
+  }
 }
 
 function handle(res) {
@@ -112,6 +127,7 @@ function handle(res) {
 }
 
 async function sendText() {
+  unlockAudio();
   const m = $('msg').value.trim(); if (!m) return;
   $('msg').value = ''; const wait = bubble('…', 'pita');
   try { wait.remove(); handle(await api('/chat/text', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: m }) })); }
@@ -122,7 +138,7 @@ $('msg').onkeydown = e => { if (e.key === 'Enter') sendText(); };
 $('key').onclick = e => { e.preventDefault(); localStorage.removeItem('pita_key'); poll(); };
 
 $('talk').onclick = async () => {
-  if (window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance(''));  // unlock audio on iOS
+  unlockAudio();
   if (rec) { rec.stop(); return; }
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });

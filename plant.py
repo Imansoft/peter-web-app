@@ -1,9 +1,9 @@
-"""Device ingest, plant status, and talk-to-Pita endpoints."""
+"""Device ingest, plant status, and talk-to-Peter endpoints."""
 import os
 from datetime import datetime, timezone
 from functools import lru_cache
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from openai import OpenAI
 from pydantic import BaseModel
 
@@ -15,6 +15,8 @@ DEFAULT_DEVICE = os.getenv("DEVICE_ID", "pita-1")
 ONLINE_WINDOW = int(os.getenv("ONLINE_WINDOW_SECONDS", "45"))   # seconds without a message -> offline
 CHAT_MODEL = os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini")
 STT_MODEL = os.getenv("OPENAI_STT_MODEL", "gpt-4o-mini-transcribe")
+TTS_MODEL = os.getenv("OPENAI_TTS_MODEL", "gpt-4o-mini-tts")
+TTS_VOICE = os.getenv("OPENAI_TTS_VOICE", "coral")
 THIRSTY_BELOW = 35   # moisture % below this -> needs water
 SOGGY_ABOVE = 80     # moisture % above this -> too wet
 
@@ -111,7 +113,7 @@ def status(device_id: str = DEFAULT_DEVICE):
     return plant_status(device_id)
 
 
-# ---------- talk to Pita ----------
+# ---------- talk to PETER ----------
 def ask_plant(question: str, st: dict) -> str:
     if st["moisture_pct"] is None:
         facts = "You have no sensor data yet."
@@ -164,3 +166,24 @@ def chat_voice(file: UploadFile = File(...), device_id: str = Form(DEFAULT_DEVIC
     except Exception as e:
         raise HTTPException(502, f"OpenAI error: {str(e)[:200]}")
     return {"transcript": text, "reply": reply, "status": st}
+
+
+class Speak(BaseModel):
+    text: str
+
+
+@router.post("/chat/speak")
+def chat_speak(body: Speak):
+    """Text -> natural-sounding mp3 using OpenAI TTS."""
+    text = body.text.strip()[:400]
+    if not text:
+        raise HTTPException(400, "No text")
+    kwargs = {}
+    if "gpt-4o-mini-tts" in TTS_MODEL:   # only this model supports style instructions
+        kwargs["instructions"] = "Speak as a warm, playful, friendly little plant. Natural pace, a smile in the voice."
+    try:
+        audio = ai().audio.speech.create(model=TTS_MODEL, voice=TTS_VOICE, input=text,
+                                         response_format="mp3", **kwargs)
+    except Exception as e:
+        raise HTTPException(502, f"OpenAI error: {str(e)[:200]}")
+    return Response(content=audio.content, media_type="audio/mpeg")
